@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Trash2 } from 'lucide-react'
 import { dateKey } from '../utils/date.js'
 import Mascot from './Mascot.jsx'
 
@@ -14,10 +14,13 @@ const encouragements = [
   'Продолжай в своём темпе!',
 ]
 
-export default function WeekCalendar({ days, tasks, sharedCheer, readOnly = false, onToggle, onEdit, onMove, onCheer }) {
+export default function WeekCalendar({ days, tasks, sharedCheer, readOnly = false, onToggle, onEdit, onMove, onCheer, onDeleteTask }) {
   const today = dateKey(new Date())
   const [encouragement, setEncouragement] = useState('')
   const encouragementTimer = useRef(null)
+  const dropHandled = useRef(false)
+  const [draggedTaskId, setDraggedTaskId] = useState(null)
+  const [deleteZoneHovered, setDeleteZoneHovered] = useState(false)
   useEffect(() => () => window.clearTimeout(encouragementTimer.current), [])
   useEffect(() => {
     if (!sharedCheer?.phrase) return
@@ -44,7 +47,12 @@ export default function WeekCalendar({ days, tasks, sharedCheer, readOnly = fals
           <button type="button" className="today-mascot-button" onClick={cheerUp} aria-label="Получить слова поддержки"><Mascot className="calendar-mascot" /></button>
         </> : dayName.format(day).replace('.', '')}</span></h2>
         <div className="day-lines">
-          {dayTasks.map(task => <article className={`task-row ${task.done ? 'is-done' : ''}`} style={{ '--task-color': task.color || '#fff' }} key={task.id} draggable={!readOnly} onDragStart={event => { if (readOnly) return; event.dataTransfer.setData('text/plain', String(task.id)); event.dataTransfer.effectAllowed = 'move' }} onClick={() => !readOnly && onEdit(task)} title={readOnly ? 'Только чтение' : 'Нажмите, чтобы изменить · перетащите, чтобы перенести'}>
+          {dayTasks.map(task => <article className={`task-row ${task.done ? 'is-done' : ''}`} style={{ '--task-color': task.color || '#fff' }} key={task.id} draggable={!readOnly} onDragStart={event => { if (readOnly) return; dropHandled.current = false; setDraggedTaskId(task.id); event.dataTransfer.setData('text/plain', String(task.id)); event.dataTransfer.effectAllowed = 'move' }} onDragEnd={event => {
+            const outside = event.clientX <= 0 || event.clientY <= 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight
+            if (outside && !dropHandled.current) onDeleteTask?.(task.id)
+            dropHandled.current = false
+            setDraggedTaskId(null); setDeleteZoneHovered(false)
+          }} onClick={() => !readOnly && onEdit(task)} title={readOnly ? 'Только чтение' : 'Нажмите, чтобы изменить · перетащите, чтобы перенести'}>
             <div className="task-content"><span className="task-title">{task.title}</span><span className="task-time">{new Date(task.startAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span></div>
             {!readOnly && <button className="task-check" onClick={event => { event.stopPropagation(); onToggle(task) }} aria-label={task.done ? 'Вернуть задачу' : 'Завершить задачу'}><Check size={12} /></button>}
           </article>)}
@@ -53,5 +61,11 @@ export default function WeekCalendar({ days, tasks, sharedCheer, readOnly = fals
       </section>
     })}
     </section>
+    {draggedTaskId !== null && <div className={`task-delete-dropzone ${deleteZoneHovered ? 'is-hovered' : ''}`} aria-label="Перетащите сюда, чтобы удалить задачу" onDragOver={event => { event.preventDefault(); setDeleteZoneHovered(true) }} onDragLeave={() => setDeleteZoneHovered(false)} onDrop={event => {
+      event.preventDefault(); event.stopPropagation()
+      const taskId = Number(event.dataTransfer.getData('text/plain')) || draggedTaskId
+      dropHandled.current = true
+      setDraggedTaskId(null); setDeleteZoneHovered(false); onDeleteTask?.(taskId)
+    }}><Trash2 size={20}/></div>}
   </>
 }

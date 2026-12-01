@@ -46,3 +46,33 @@
 .account-invitation button { min-height: 29px; padding: 0 8px; border: 0; border-radius: 8px; background: #ded0fa; font-size: 11px; }
 .account-invitation button + button { display: grid; width: 29px; place-items: center; padding: 0; background: #e9e6ec; }
 .account-actions span { font-weight: 600; }
+.account-connect-bot {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 13px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: #f3f2f5;
+  text-align: left;
+  font-weight: 600;
+  transition: background .16s ease, transform .16s ease;
+}
+.account-connect-bot:hover { background: #e5e2e9; transform: translateY(-2px); }
+.account-connect-bot:disabled { opacity: .65; cursor: wait; }
+.account-connect-bot.is-connected { background: #e8f1e8; }
+.telegram-connect-hint {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  border-radius: 11px;
+  background: #f5f5f5;
+  color: #777;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.telegram-connect-hint a { color: #111; font-size: 12px; font-weight: 700; text-decoration: none; }

@@ -193,6 +193,29 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	for _, statement := range []string{
+		`CREATE TABLE IF NOT EXISTS telegram_link_codes (
+			code TEXT PRIMARY KEY,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			expires_at TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS telegram_chats (
+			user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+			chat_id INTEGER NOT NULL UNIQUE,
+			linked_at TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS task_reminder_deliveries (
+			task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			scheduled_start TEXT NOT NULL,
+			sent_at TEXT NOT NULL,
+			PRIMARY KEY(task_id,user_id,scheduled_start)
+		)`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			panic(err)
+		}
+	}
 
 	r := gin.Default()
 	taskEvents := newTaskEventHub()
@@ -348,6 +371,41 @@ func main() {
 		}
 		c.Status(http.StatusNoContent)
 	})
+	r.POST("/api/user/telegram/link-code", authMiddleware(db, []byte(secret)), func(c *gin.Context) {
+		botUsername := strings.TrimPrefix(strings.TrimSpace(os.Getenv("TELEGRAM_BOT_USERNAME")), "@")
+		if botUsername == "" || os.Getenv("TELEGRAM_BOT_TOKEN") == "" {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Сначала настройте TELEGRAM_BOT_TOKEN и TELEGRAM_BOT_USERNAME в backend/.env"})
+			return
+		}
+		randomCode := make([]byte, 16)
+		if _, err := rand.Read(randomCode); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Не удалось создать код подключения"})
+			return
+		}
+		code := hex.EncodeToString(randomCode)
+		expiresAt := time.Now().UTC().Add(10 * time.Minute).Format(time.RFC3339)
+		_, _ = db.Exec(`DELETE FROM telegram_link_codes WHERE expires_at<=? OR user_id=?`, time.Now().UTC().Format(time.RFC3339), c.GetInt64("userID"))
+		if _, err := db.Exec(`INSERT INTO telegram_link_codes(code,user_id,expires_at) VALUES(?,?,?)`, code, c.GetInt64("userID"), expiresAt); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Не удалось сохранить код подключения"})
+			return
+		}
+		c.JSON(http.StatusCreated, gin.H{"botUrl": "https://t.me/" + botUsername + "?start=" + code, "expiresAt": expiresAt})
+	})
+	r.GET("/api/user/telegram/status", authMiddleware(db, []byte(secret)), func(c *gin.Context) {
+		var linked bool
+		if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM telegram_chats WHERE user_id=?)`, c.GetInt64("userID")).Scan(&linked); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Не удалось проверить подключение Telegram"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"linked": linked})
+	})
+	r.DELETE("/api/user/telegram", authMiddleware(db, []byte(secret)), func(c *gin.Context) {
+		if _, err := db.Exec(`DELETE FROM telegram_chats WHERE user_id=?`, c.GetInt64("userID")); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Не удалось отключить Telegram"})
+			return
+		}
+		c.Status(http.StatusNoContent)
+	})
 	tasksAPI := r.Group("/api/tasks")
 	tasksAPI.Use(authMiddleware(db, []byte(secret)))
 	registerCalendarRoutes(r, db, []byte(secret))
@@ -371,6 +429,8 @@ func main() {
 		c.Header("X-Accel-Buffering", "no")
 		heartbeat := time.NewTicker(20 * time.Second)
 		defer heartbeat.Stop()
+		c.Writer.WriteHeaderNow()
+		c.Writer.Flush()
 		c.Stream(func(_ io.Writer) bool {
 			select {
 			case <-c.Request.Context().Done():
@@ -597,6 +657,10 @@ func main() {
 	addr := os.Getenv("ADDR")
 	if addr == "" {
 		addr = ":8080"
+	}
+	if telegramToken := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")); telegramToken != "" {
+		go runTelegramBot(db, telegramToken)
+		go runTaskReminderScheduler(db, telegramToken)
 	}
 	if err := r.Run(addr); err != nil {
 		panic(err)

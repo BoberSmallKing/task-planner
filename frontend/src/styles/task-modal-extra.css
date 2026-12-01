@@ -58,6 +58,75 @@
   background: rgba(224, 45, 69, .055);
 }
 
+.time-popover.clock-popover {
+  top: 62px;
+  left: 50%;
+  width: min(252px, calc(100vw - 64px));
+  max-height: none;
+  padding: 12px 14px 14px;
+  overflow: visible;
+  transform: translateX(-50%);
+  border: 1px solid #e8e8e8;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 12px 34px #0002;
+  backdrop-filter: none;
+  animation: clock-picker-enter .16s ease-out both;
+}
+
+.clock-picker-heading {
+  display: grid;
+  grid-template-columns: 30px 1fr 30px;
+  align-items: center;
+  gap: 5px;
+}
+
+.clock-picker-heading strong {
+  overflow: hidden;
+  color: #171717;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.clock-picker-heading button,
+.clock-picker-unit button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #171717;
+}
+
+.clock-picker-heading button { width: 30px; height: 30px; }
+.clock-picker-values { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 12px 0 14px; }
+.clock-picker-unit { display: grid; justify-items: center; gap: 2px; }
+.clock-picker-unit button { width: 56px; height: 23px; color: #444; }
+.clock-picker-unit button:hover { color: #000; }
+.clock-picker-input {
+  display: grid;
+  width: 60px;
+  height: 52px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  outline: 0;
+  background: #f0f0f0;
+  color: #111;
+  font-size: 27px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: center;
+}
+.clock-picker-input:focus { box-shadow: inset 0 0 0 1px #bdbdbd; }
+.clock-picker-separator { align-self: center; color: #111; font-size: 25px; line-height: 1; }
+@keyframes clock-picker-enter { from { opacity: 0; transform: translate(-50%, -5px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
 @media (max-width: 600px) {
   .overlay:has(.note-modal.expanded) {
     padding: 62px 10px 10px;
@@ -74,4 +143,6 @@
     bottom: 62px;
     width: 220px;
   }
+
+  .time-popover.clock-popover { top: 62px; left: 50%; width: min(252px, calc(100vw - 54px)); }
 }

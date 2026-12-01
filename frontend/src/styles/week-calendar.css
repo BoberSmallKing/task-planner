@@ -68,3 +68,21 @@
   background: #b6b6b6;
   color: #fff;
 }
+.task-delete-dropzone {
+  position: fixed;
+  z-index: 8;
+  top: 50%;
+  left: -42px;
+  display: grid;
+  width: 82px;
+  height: 230px;
+  place-items: center;
+  border-radius: 0 42px 42px 0;
+  background: rgba(80, 80, 80, .34);
+  color: #fff;
+  transform: translateY(-50%);
+  transition: background .16s ease, width .16s ease;
+}
+.task-delete-dropzone svg { opacity: 0; transition: opacity .16s ease; }
+.task-delete-dropzone.is-hovered { width: 94px; background: rgba(205, 55, 75, .86); }
+.task-delete-dropzone.is-hovered svg { opacity: 1; }

@@ -43,6 +43,7 @@ export default function App() {
     const connection = new AbortController()
     const refreshTasks = () => getTasks().then(result => { if (active) setTasks(result) })
       .catch(() => { if (active) setError('Не удалось загрузить задачи. Проверьте соединение или войдите снова.') })
+    refreshTasks()
     const receivePresence = event => {
       if (!active || event.userId === user.id) return
       if (event.type === 'cheer') {
@@ -121,7 +122,7 @@ export default function App() {
     try { await logoutUser() } catch { /* Remove the local session even when offline. */ }
     clearSession(); setUser(null); setTasks([]); setCalendars([]); setActiveCalendarIdState(''); setAccountOpen(false); setModal(false)
   }
-  const chooseCalendar = ownerId => { setActiveCalendarId(ownerId); setActiveCalendarIdState(String(ownerId)); setTasks([]) }
+  const chooseCalendar = ownerId => { setActiveCalendarId(ownerId); setActiveCalendarIdState(String(ownerId)) }
   const onInvitationAccepted = ownerId => { setActiveCalendarId(ownerId); setActiveCalendarIdState(String(ownerId)); getCalendars().then(setCalendars) }
   const openSearch = () => { setAccountOpen(false); setSearchOpen(true) }
   const editSearchResult = task => { setSearchOpen(false); setEditingTask(task); setModal(true) }
@@ -129,7 +130,7 @@ export default function App() {
   return <main className="planner">
     <Header anchor={anchor} user={user} canCreate={!readOnly} onAdd={startTask} onUser={() => setAccountOpen(true)} onPrevious={() => changeWeek(-1)} onNext={() => changeWeek(1)} />
     {error && <p className="connection-error">{error}</p>}
-    <WeekCalendar days={days} tasks={tasks} sharedCheer={sharedCheer} readOnly={readOnly} onToggle={toggleTask} onEdit={task => { setEditingTask(task); setModal(true) }} onMove={moveTask} onCheer={phrase => publishPresence({ type: 'cheer', phrase })} />
+    <WeekCalendar days={days} tasks={tasks} sharedCheer={sharedCheer} readOnly={readOnly} onToggle={toggleTask} onEdit={task => { setEditingTask(task); setModal(true) }} onMove={moveTask} onDeleteTask={id => deleteTask(id).catch(e => setError(e.message || 'Не удалось удалить задачу.'))} onCheer={phrase => publishPresence({ type: 'cheer', phrase })} />
     {modal && <TaskModal task={editingTask} initialDate={dateKey(today >= anchor && today <= days[6] ? today : anchor)} onClose={() => { setModal(false); setEditingTask(null) }} onDelete={async id => { await deleteTask(id); setModal(false); setEditingTask(null) }} onSave={saveTask} />}
     {accountOpen && <AccountModal user={user} calendars={calendars} activeCalendarId={activeCalendarId} onCalendarChange={chooseCalendar} onInvitationAccepted={onInvitationAccepted} onSearch={openSearch} onClose={() => setAccountOpen(false)} onAuthenticated={session => { saveSession(session); setActiveCalendarId(session.user.id); setActiveCalendarIdState(String(session.user.id)); setUser(session.user); setAccountOpen(false); setError('') }} onLogout={logout} />}
     {searchOpen && <SearchModal tasks={tasks} onClose={() => setSearchOpen(false)} onSelect={editSearchResult} />}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Search, Settings, Share2, X } from 'lucide-react'
-import { acceptCalendarInvitation, declineCalendarInvitation, getCalendarInvitations, loginUser, lookupUser, registerUser } from '../api.js'
+import { ArrowLeft, Search, Send, Settings, Share2, X } from 'lucide-react'
+import { acceptCalendarInvitation, createTelegramLinkCode, declineCalendarInvitation, getCalendarInvitations, getTelegramStatus, loginUser, lookupUser, registerUser, unlinkTelegram } from '../api.js'
 import Mascot from './Mascot.jsx'
 import CalendarSharingModal from './CalendarSharingModal.jsx'
 
@@ -16,10 +16,47 @@ export default function AccountModal({ user, calendars = [], activeCalendarId, o
   const [invitations, setInvitations] = useState([])
   const [profileError, setProfileError] = useState('')
   const [sharingOpen, setSharingOpen] = useState(false)
+  const [telegramStatus, setTelegramStatus] = useState(null)
+  const [telegramLink, setTelegramLink] = useState('')
+  const [telegramError, setTelegramError] = useState('')
+  const [telegramBusy, setTelegramBusy] = useState(false)
 
   useEffect(() => {
     if (user) getCalendarInvitations().then(setInvitations).catch(e => setProfileError(e.message))
   }, [user])
+
+  useEffect(() => {
+    if (user) getTelegramStatus().then(setTelegramStatus).catch(e => setTelegramError(e.message))
+  }, [user])
+
+  useEffect(() => {
+    if (!user || !telegramLink || telegramStatus?.linked) return
+    const timer = window.setInterval(() => {
+      getTelegramStatus().then(status => {
+        setTelegramStatus(status)
+        if (status.linked) setTelegramLink('')
+      }).catch(() => {})
+    }, 2000)
+    return () => window.clearInterval(timer)
+  }, [user, telegramLink, telegramStatus?.linked])
+
+  const connectTelegram = async () => {
+    setTelegramBusy(true); setTelegramError('')
+    try {
+      const result = await createTelegramLinkCode()
+      setTelegramLink(result.botUrl)
+    } catch (e) { setTelegramError(e.message) }
+    finally { setTelegramBusy(false) }
+  }
+
+  const disconnectTelegram = async () => {
+    setTelegramBusy(true); setTelegramError('')
+    try {
+      await unlinkTelegram()
+      setTelegramStatus({ linked: false }); setTelegramLink('')
+    } catch (e) { setTelegramError(e.message) }
+    finally { setTelegramBusy(false) }
+  }
 
   const acceptInvitation = async ownerId => {
     try {
@@ -82,6 +119,11 @@ export default function AccountModal({ user, calendars = [], activeCalendarId, o
             <button onClick={() => { setNotice(''); setSharingOpen(true) }}><Share2 size={19}/><span>Поделиться</span></button>
             <button onClick={() => setNotice('Настройки скоро появятся.')}><Settings size={19}/><span>Настройки</span></button>
           </div>
+          <button type="button" className={`account-connect-bot ${telegramStatus?.linked ? 'is-connected' : ''}`} onClick={telegramStatus?.linked ? disconnectTelegram : connectTelegram} disabled={telegramBusy}>
+            <Send size={17}/><span>{telegramBusy ? 'Подождите…' : telegramStatus?.linked ? 'Telegram подключён · Отключить' : 'Подключить бота для напоминаний'}</span>
+          </button>
+          {telegramLink && !telegramStatus?.linked && <div className="telegram-connect-hint"><span>Нажмите кнопку и запустите бота, чтобы связать аккаунт.</span><a href={telegramLink} target="_blank" rel="noreferrer">Открыть Telegram</a></div>}
+          {telegramError && <p className="account-notice account-error">{telegramError}</p>}
           {invitations.length > 0 && <div className="account-invitations"><strong>Приглашения</strong>{invitations.map(invite => <div className="account-invitation" key={invite.ownerId}><span><b>{invite.ownerLogin}</b><small>{invite.permission === 'edit' ? 'Редактирование' : 'Только чтение'}</small></span><div><button onClick={() => acceptInvitation(invite.ownerId)}>Принять</button><button onClick={() => declineInvitation(invite.ownerId)} aria-label="Отклонить приглашение"><X size={14}/></button></div></div>)}</div>}
           {notice && <p className="account-notice">{notice}</p>}
           {profileError && <p className="account-notice account-error">{profileError}</p>}
