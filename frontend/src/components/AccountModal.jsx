@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, Search, Settings, Share2, X } from 'lucide-react'
-import { loginUser, lookupUser, registerUser } from '../api.js'
+import { acceptCalendarInvitation, declineCalendarInvitation, getCalendarInvitations, loginUser, lookupUser, registerUser } from '../api.js'
 import Mascot from './Mascot.jsx'
+import CalendarSharingModal from './CalendarSharingModal.jsx'
 
-export default function AccountModal({ user, onClose, onAuthenticated, onLogout }) {
+export default function AccountModal({ user, calendars = [], activeCalendarId, onCalendarChange, onInvitationAccepted, onSearch, onClose, onAuthenticated, onLogout }) {
   const [stage, setStage] = useState('login')
   const [accountExists, setAccountExists] = useState(false)
   const [login, setLogin] = useState('')
@@ -12,6 +13,28 @@ export default function AccountModal({ user, onClose, onAuthenticated, onLogout 
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [invitations, setInvitations] = useState([])
+  const [profileError, setProfileError] = useState('')
+  const [sharingOpen, setSharingOpen] = useState(false)
+
+  useEffect(() => {
+    if (user) getCalendarInvitations().then(setInvitations).catch(e => setProfileError(e.message))
+  }, [user])
+
+  const acceptInvitation = async ownerId => {
+    try {
+      await acceptCalendarInvitation(ownerId)
+      setInvitations(items => items.filter(item => item.ownerId !== ownerId))
+      onInvitationAccepted(ownerId)
+    } catch (e) { setProfileError(e.message) }
+  }
+
+  const declineInvitation = async ownerId => {
+    try {
+      await declineCalendarInvitation(ownerId)
+      setInvitations(items => items.filter(item => item.ownerId !== ownerId))
+    } catch (e) { setProfileError(e.message) }
+  }
 
   const submit = async event => {
     event.preventDefault()
@@ -48,15 +71,22 @@ export default function AccountModal({ user, onClose, onAuthenticated, onLogout 
   }
 
   if (user) return <div className="account-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}>
-    <section className="account-panel" aria-label="Профиль пользователя">
-      <div className="account-heading"><strong>{user.login}</strong><button onClick={onClose} aria-label="Закрыть"><X size={17}/></button></div>
-      <label className="account-search"><Search size={17}/><input placeholder="Поиск" onFocus={() => setNotice('Поиск скоро появится.')} /><kbd>Ctrl</kbd><kbd>F</kbd></label>
-      <div className="account-actions">
-        <button onClick={() => setNotice('Поделиться профилем скоро станет доступно.')}><Share2 size={19}/><span>Поделиться</span></button>
-        <button onClick={() => setNotice('Настройки скоро появятся.')}><Settings size={19}/><span>Настройки</span></button>
-      </div>
-      {notice && <p className="account-notice">{notice}</p>}
-      <button className="account-logout" onClick={onLogout}>Выйти из аккаунта</button>
+    <section className={`account-panel ${sharingOpen ? 'account-panel-sharing' : ''}`} aria-label={sharingOpen ? 'Поделиться календарём' : 'Профиль пользователя'}>
+      {sharingOpen
+        ? <CalendarSharingModal embedded calendar={calendars.find(item => String(item.ownerId) === String(activeCalendarId)) || { ownerId: activeCalendarId, ownerLogin: user.login }} canInvite={String(activeCalendarId) === String(user.id)} onBack={() => setSharingOpen(false)} onClose={onClose} />
+        : <>
+          <div className="account-heading"><strong>{user.login}</strong><button onClick={onClose} aria-label="Закрыть"><X size={17}/></button></div>
+          <button type="button" className="account-search" onClick={onSearch}><Search size={17}/><span>Поиск</span><kbd>Ctrl</kbd><kbd>F</kbd></button>
+          {calendars.length > 1 && <label className="calendar-switcher">Календарь<select value={activeCalendarId || user.id} onChange={e => onCalendarChange(Number(e.target.value))}>{calendars.map(calendar => <option key={calendar.ownerId} value={calendar.ownerId}>{calendar.ownerId === user.id ? 'Мой календарь' : `${calendar.ownerLogin} — общий`}</option>)}</select></label>}
+          <div className="account-actions">
+            <button onClick={() => { setNotice(''); setSharingOpen(true) }}><Share2 size={19}/><span>Поделиться</span></button>
+            <button onClick={() => setNotice('Настройки скоро появятся.')}><Settings size={19}/><span>Настройки</span></button>
+          </div>
+          {invitations.length > 0 && <div className="account-invitations"><strong>Приглашения</strong>{invitations.map(invite => <div className="account-invitation" key={invite.ownerId}><span><b>{invite.ownerLogin}</b><small>{invite.permission === 'edit' ? 'Редактирование' : 'Только чтение'}</small></span><div><button onClick={() => acceptInvitation(invite.ownerId)}>Принять</button><button onClick={() => declineInvitation(invite.ownerId)} aria-label="Отклонить приглашение"><X size={14}/></button></div></div>)}</div>}
+          {notice && <p className="account-notice">{notice}</p>}
+          {profileError && <p className="account-notice account-error">{profileError}</p>}
+          <button className="account-logout" onClick={onLogout}>Выйти из аккаунта</button>
+        </>}
     </section>
   </div>
 

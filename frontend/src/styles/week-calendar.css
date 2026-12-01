@@ -39,14 +39,32 @@
   transition: opacity .12s;
 }
 
-.task-row:hover .task-check,
-.task-row:focus-within .task-check,
-.task-row.is-done .task-check {
+.task-row:hover .task-check {
   opacity: 1;
   pointer-events: auto;
 }
 
 .task-row.is-done .task-title {
-  color: #858585;
-  text-decoration: line-through;
+  position: relative;
+  background: transparent;
+  color: #aaa;
+  transition: color .22s ease, background-color .22s ease;
+}
+.task-title::after {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  left: 7px;
+  height: 1px;
+  background: #aaa;
+  content: '';
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform .28s ease;
+}
+.task-row.is-done .task-title::after { transform: scaleX(1); }
+.task-row.is-done .task-check {
+  border-color: #b6b6b6;
+  background: #b6b6b6;
+  color: #fff;
 }

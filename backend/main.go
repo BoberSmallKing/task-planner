@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/mail"
 	"os"
@@ -32,6 +33,12 @@ type Task struct {
 	Done        bool      `json:"done"`
 	Color       string    `json:"color"`
 	CreatedAt   time.Time `json:"createdAt"`
+}
+
+type calendarPresence struct {
+	Type   string `json:"type"`
+	UserID int64  `json:"userId"`
+	Phrase string `json:"phrase"`
 }
 
 type User struct {
@@ -188,6 +195,7 @@ func main() {
 	}
 
 	r := gin.Default()
+	taskEvents := newTaskEventHub()
 	r.Use(func(c *gin.Context) {
 		c.Writer.Header().Set("Access-Control-Allow-Origin", "http://localhost:5173")
 		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Calendar-ID")
@@ -343,6 +351,78 @@ func main() {
 	tasksAPI := r.Group("/api/tasks")
 	tasksAPI.Use(authMiddleware(db, []byte(secret)))
 	registerCalendarRoutes(r, db, []byte(secret))
+	tasksAPI.GET("/events", func(c *gin.Context) {
+		userID := c.GetInt64("userID")
+		calendarID, err := requestedCalendarID(c, userID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Некорректный календарь"})
+			return
+		}
+		if _, ok := calendarPermission(db, userID, calendarID); !ok {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Нет доступа к этому календарю"})
+			return
+		}
+
+		events, unsubscribe := taskEvents.subscribe(calendarID)
+		defer unsubscribe()
+		c.Header("Content-Type", "text/event-stream")
+		c.Header("Cache-Control", "no-cache, no-transform")
+		c.Header("Connection", "keep-alive")
+		c.Header("X-Accel-Buffering", "no")
+		heartbeat := time.NewTicker(20 * time.Second)
+		defer heartbeat.Stop()
+		c.Stream(func(_ io.Writer) bool {
+			select {
+			case <-c.Request.Context().Done():
+				return false
+			case <-heartbeat.C:
+				if _, ok := calendarPermission(db, userID, calendarID); !ok {
+					return false
+				}
+				c.SSEvent("ping", "keepalive")
+				return true
+			case event := <-events:
+				if _, ok := calendarPermission(db, userID, calendarID); !ok {
+					return false
+				}
+				c.SSEvent(event.Name, event.Data)
+				return true
+			}
+		})
+	})
+	tasksAPI.POST("/presence", func(c *gin.Context) {
+		userID := c.GetInt64("userID")
+		calendarID, err := requestedCalendarID(c, userID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Некорректный календарь"})
+			return
+		}
+		if _, ok := calendarPermission(db, userID, calendarID); !ok {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Нет доступа к этому календарю"})
+			return
+		}
+		var input struct {
+			Type   string `json:"type"`
+			Phrase string `json:"phrase"`
+		}
+		if c.ShouldBindJSON(&input) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Некорректное событие участника"})
+			return
+		}
+		if input.Type != "cheer" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Неизвестное событие участника"})
+			return
+		}
+		input.Phrase = strings.TrimSpace(input.Phrase)
+		if input.Phrase == "" || utf8.RuneCountInString(input.Phrase) > 100 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Некорректная фраза поддержки"})
+			return
+		}
+		taskEvents.publish(calendarID, calendarEvent{Name: "presence", Data: calendarPresence{
+			Type: input.Type, UserID: userID, Phrase: input.Phrase,
+		}})
+		c.Status(http.StatusNoContent)
+	})
 	tasksAPI.GET("", func(c *gin.Context) {
 		userID := c.GetInt64("userID")
 		calendarID, err := requestedCalendarID(c, userID)
@@ -412,6 +492,7 @@ func main() {
 			return
 		}
 		id, _ := res.LastInsertId()
+		taskEvents.publish(calendarID, calendarEvent{Name: "tasks", Data: gin.H{"calendarId": calendarID}})
 		c.JSON(201, Task{ID: id, UserID: userID, CalendarID: calendarID, Title: input.Title, Description: input.Description, StartAt: input.StartAt, CreatedAt: now, Color: input.Color})
 	})
 	tasksAPI.PATCH("/:id", func(c *gin.Context) {
@@ -481,6 +562,7 @@ func main() {
 			c.JSON(404, gin.H{"error": "Задача не найдена"})
 			return
 		}
+		taskEvents.publish(calendarID, calendarEvent{Name: "tasks", Data: gin.H{"calendarId": calendarID}})
 		c.Status(204)
 	})
 	tasksAPI.DELETE("/:id", func(c *gin.Context) {
@@ -509,6 +591,7 @@ func main() {
 			c.JSON(404, gin.H{"error": "Задача не найдена"})
 			return
 		}
+		taskEvents.publish(calendarID, calendarEvent{Name: "tasks", Data: gin.H{"calendarId": calendarID}})
 		c.Status(204)
 	})
 	addr := os.Getenv("ADDR")

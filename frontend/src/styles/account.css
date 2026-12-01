@@ -154,7 +154,7 @@
 
 .account-panel {
   position: absolute;
-  top: 12px;
+  top: 82px;
   right: 18px;
   width: min(350px, calc(100vw - 24px));
   padding: 17px;
@@ -176,6 +176,7 @@
 
 .account-search {
   display: flex;
+  width: 100%;
   height: 48px;
   align-items: center;
   gap: 9px;
@@ -183,6 +184,15 @@
   border-radius: 13px;
   background: #f3f2f5;
   color: #252525;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  transition: background .16s ease, transform .16s ease, box-shadow .16s ease;
+}
+
+.account-search:hover {
+  background: #e8e6ec;
+  transform: translateY(-1px);
 }
 
 .account-search input {
@@ -220,11 +230,17 @@
   border-radius: 13px;
   background: #f3f2f5;
   text-align: left;
+  transition: background .16s ease, transform .16s ease, box-shadow .16s ease;
 }
 
 .account-actions button:hover,
 .account-heading > button:hover {
-  background: #ebe9ef;
+  background: #e5e2e9;
+}
+
+.account-actions button:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 7px 16px #00000014;
 }
 
 .account-actions span {
@@ -253,7 +269,7 @@
 
 @media (max-width: 600px) {
   .account-panel {
-    top: 8px;
+    top: 74px;
     right: 8px;
   }
 }

@@ -3,7 +3,8 @@ import Header from './components/Header.jsx'
 import WeekCalendar from './components/WeekCalendar.jsx'
 import TaskModal from './components/TaskModal.jsx'
 import AccountModal from './components/AccountModal.jsx'
-import { clearSession, createTask, getStoredUser, getTasks, logoutUser, removeTask, saveSession, updateTask as patchTask } from './api.js'
+import SearchModal from './components/SearchModal.jsx'
+import { clearSession, createTask, getActiveCalendarId, getCalendars, getStoredUser, getTasks, logoutUser, publishPresence, removeTask, saveSession, setActiveCalendarId, subscribeTaskChanges, updateTask as patchTask } from './api.js'
 import { dateAtTime, dateKey, getWeekDays, startOfWeek } from './utils/date.js'
 const today = new Date()
 
@@ -14,16 +15,62 @@ export default function App() {
   const [editingTask, setEditingTask] = useState(null)
   const [user, setUser] = useState(getStoredUser)
   const [accountOpen, setAccountOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [sharedCheer, setSharedCheer] = useState(null)
+  const [calendars, setCalendars] = useState([])
+  const [activeCalendarId, setActiveCalendarIdState] = useState(getActiveCalendarId())
   const [error, setError] = useState('')
   const days = useMemo(() => getWeekDays(anchor), [anchor])
+  const activeCalendar = calendars.find(item => String(item.ownerId) === String(activeCalendarId))
+  const readOnly = activeCalendar?.permission === 'read'
 
   useEffect(() => {
     if (!user) { setTasks([]); return }
     let active = true
-    getTasks().then(result => { if (active) setTasks(result) })
-      .catch(() => { if (active) setError('Не удалось загрузить задачи. Проверьте соединение или войдите снова.') })
+    getCalendars().then(items => {
+      if (!active) return
+      setCalendars(items)
+      const selected = items.some(item => String(item.ownerId) === String(activeCalendarId)) ? activeCalendarId : String(user.id)
+      setActiveCalendarId(selected)
+      setActiveCalendarIdState(selected)
+    }).catch(() => { if (active) setError('Не удалось загрузить календари.') })
     return () => { active = false }
   }, [user])
+
+  useEffect(() => {
+    if (!user) { setTasks([]); return }
+    let active = true
+    const connection = new AbortController()
+    const refreshTasks = () => getTasks().then(result => { if (active) setTasks(result) })
+      .catch(() => { if (active) setError('Не удалось загрузить задачи. Проверьте соединение или войдите снова.') })
+    const receivePresence = event => {
+      if (!active || event.userId === user.id) return
+      if (event.type === 'cheer') {
+        setSharedCheer({ ...event, id: `${event.userId}-${Date.now()}-${Math.random()}` })
+      }
+    }
+    void subscribeTaskChanges(refreshTasks, connection.signal, refreshTasks, receivePresence)
+    return () => {
+      active = false
+      connection.abort()
+    }
+  }, [user, activeCalendarId])
+
+  useEffect(() => {
+    const onShortcut = event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && user && !modal) {
+        event.preventDefault()
+        if (searchOpen) {
+          setSearchOpen(false)
+        } else {
+          setAccountOpen(false)
+          setSearchOpen(true)
+        }
+      }
+    }
+    window.addEventListener('keydown', onShortcut)
+    return () => window.removeEventListener('keydown', onShortcut)
+  }, [user, modal, searchOpen])
 
   useEffect(() => {
     const onSessionExpired = () => {
@@ -72,14 +119,19 @@ export default function App() {
   }
   const logout = async () => {
     try { await logoutUser() } catch { /* Remove the local session even when offline. */ }
-    clearSession(); setUser(null); setTasks([]); setAccountOpen(false); setModal(false)
+    clearSession(); setUser(null); setTasks([]); setCalendars([]); setActiveCalendarIdState(''); setAccountOpen(false); setModal(false)
   }
+  const chooseCalendar = ownerId => { setActiveCalendarId(ownerId); setActiveCalendarIdState(String(ownerId)); setTasks([]) }
+  const onInvitationAccepted = ownerId => { setActiveCalendarId(ownerId); setActiveCalendarIdState(String(ownerId)); getCalendars().then(setCalendars) }
+  const openSearch = () => { setAccountOpen(false); setSearchOpen(true) }
+  const editSearchResult = task => { setSearchOpen(false); setEditingTask(task); setModal(true) }
 
   return <main className="planner">
-    <Header anchor={anchor} onAdd={startTask} onUser={() => setAccountOpen(true)} onPrevious={() => changeWeek(-1)} onNext={() => changeWeek(1)} />
+    <Header anchor={anchor} user={user} canCreate={!readOnly} onAdd={startTask} onUser={() => setAccountOpen(true)} onPrevious={() => changeWeek(-1)} onNext={() => changeWeek(1)} />
     {error && <p className="connection-error">{error}</p>}
-    <WeekCalendar days={days} tasks={tasks} onToggle={toggleTask} onEdit={task => { setEditingTask(task); setModal(true) }} onMove={moveTask} />
+    <WeekCalendar days={days} tasks={tasks} sharedCheer={sharedCheer} readOnly={readOnly} onToggle={toggleTask} onEdit={task => { setEditingTask(task); setModal(true) }} onMove={moveTask} onCheer={phrase => publishPresence({ type: 'cheer', phrase })} />
     {modal && <TaskModal task={editingTask} initialDate={dateKey(today >= anchor && today <= days[6] ? today : anchor)} onClose={() => { setModal(false); setEditingTask(null) }} onDelete={async id => { await deleteTask(id); setModal(false); setEditingTask(null) }} onSave={saveTask} />}
-    {accountOpen && <AccountModal user={user} onClose={() => setAccountOpen(false)} onAuthenticated={session => { saveSession(session); setUser(session.user); setAccountOpen(false); setError('') }} onLogout={logout} />}
+    {accountOpen && <AccountModal user={user} calendars={calendars} activeCalendarId={activeCalendarId} onCalendarChange={chooseCalendar} onInvitationAccepted={onInvitationAccepted} onSearch={openSearch} onClose={() => setAccountOpen(false)} onAuthenticated={session => { saveSession(session); setActiveCalendarId(session.user.id); setActiveCalendarIdState(String(session.user.id)); setUser(session.user); setAccountOpen(false); setError('') }} onLogout={logout} />}
+    {searchOpen && <SearchModal tasks={tasks} onClose={() => setSearchOpen(false)} onSelect={editSearchResult} />}
   </main>
 }

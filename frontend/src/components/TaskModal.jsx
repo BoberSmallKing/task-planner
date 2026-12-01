@@ -38,7 +38,7 @@ export default function TaskModal({ task, initialDate, onClose, onDelete, onSave
     onClose()
   }
 
-  return <div className="overlay" onMouseDown={e => e.target === e.currentTarget && dismiss()}>
+  return <div className="overlay task-overlay" onMouseDown={e => e.target === e.currentTarget && dismiss()}>
     <form className={`note-modal ${expanded ? 'expanded' : ''}`} style={{ '--note-color': form.color }} onSubmit={submit}>
       <div className="note-topline">
         <div className="date-time-controls">

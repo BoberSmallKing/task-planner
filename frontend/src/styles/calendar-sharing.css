@@ -1,0 +1,48 @@
+.sharing-overlay { z-index: 30; }
+.sharing-panel {
+  width: min(360px, calc(100vw - 26px));
+  padding: 18px 19px 16px;
+  border-radius: 24px;
+  background: #f4f4f4;
+  box-shadow: 0 18px 60px #0003;
+  animation: sharing-appear .2s ease-out both;
+}
+@keyframes sharing-appear { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.sharing-heading { display: grid; grid-template-columns: 34px 1fr 34px; gap: 8px; align-items: center; }
+.sharing-heading strong { text-align: center; font-size: 16px; }
+.sharing-heading button { display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 50%; background: #e9e9e9; }
+.sharing-subtitle { margin: -1px 0 17px; color: #858585; text-align: center; font-size: 14px; }
+.sharing-list-title { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px 16px; border-bottom: 1px solid #ddd; font-size: 14px; }
+.sharing-people { display: grid; width: 40px; height: 40px; place-items: center; border-radius: 50%; background: #e9e9e9; font-size: 23px; }
+.sharing-members { max-height: 240px; overflow-y: auto; }
+.sharing-member { display: flex; min-height: 57px; align-items: center; gap: 10px; border-bottom: 1px solid #ddd; }
+.sharing-avatar { display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; border-radius: 50%; background: #e1e1e1; }
+.sharing-name { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.sharing-name b { overflow: hidden; font-size: 15px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.sharing-name small { overflow: hidden; color: #877e93; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.sharing-badge { padding: 3px 7px; border-radius: 9px; background: #111; color: #fff; font-size: 10px; white-space: nowrap; }
+.sharing-remove { display: grid; width: 25px; height: 25px; place-items: center; border: 0; border-radius: 50%; background: #e9e9e9; color: #655c70; }
+.sharing-primary { width: 100%; min-height: 41px; margin-top: 12px; border: 0; border-radius: 24px; background: #111; color: #fff; font-size: 16px; font-weight: 700; }
+.sharing-primary:disabled { opacity: .6; }
+.sharing-email { display: block; margin: 0 0 15px; }
+.sharing-email input { width: 100%; height: 52px; padding: 0 16px; border: 0; border-radius: 13px; outline: 0; background: #ededed; font: inherit; }
+.sharing-permissions { padding: 4px 16px; border-radius: 15px; background: #ededed; }
+.sharing-permissions button { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: space-between; border: 0; border-bottom: 1px solid #d5d5d5; background: transparent; text-align: left; font: inherit; }
+.sharing-permissions button:last-child { border-bottom: 0; }
+.sharing-permissions button.selected { font-weight: 700; }
+.sharing-embedded { width: 100%; }
+.sharing-panel-embedded { width: 100%; padding: 0; border-radius: 0; background: transparent; box-shadow: none; animation: none; }
+.sharing-error { margin: 10px 2px 0; color: #a32039; font-size: 12px; }
+.sharing-footnote { margin: 10px 2px 0; color: #80768e; font-size: 10px; line-height: 1.35; }
+.calendar-switcher { display: grid; gap: 5px; margin-top: 12px; color: #777; font-size: 11px; }
+.calendar-switcher select { min-width: 0; height: 39px; padding: 0 10px; border: 0; border-radius: 11px; background: #f3f2f5; color: #222; font: inherit; font-size: 13px; }
+.account-invitations { display: grid; gap: 7px; margin-top: 13px; padding-top: 12px; border-top: 1px solid #e6e1ec; }
+.account-invitations > strong { font-size: 13px; }
+.account-invitation { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px; border-radius: 11px; background: #f3f2f5; }
+.account-invitation > span { display: grid; gap: 3px; min-width: 0; }
+.account-invitation b { overflow: hidden; font-size: 12px; text-overflow: ellipsis; }
+.account-invitation small { color: #777; font-size: 10px; }
+.account-invitation > div { display: flex; gap: 4px; }
+.account-invitation button { min-height: 29px; padding: 0 8px; border: 0; border-radius: 8px; background: #ded0fa; font-size: 11px; }
+.account-invitation button + button { display: grid; width: 29px; place-items: center; padding: 0; background: #e9e6ec; }
+.account-actions span { font-weight: 600; }
