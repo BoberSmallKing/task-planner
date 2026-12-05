@@ -20,9 +20,9 @@
   padding: 12px 15px;
   transform: translateX(-50%);
   border-radius: 18px;
-  background: rgba(246, 246, 246, .97);
+  background: rgba(246, 246, 246, .78);
   box-shadow: 0 7px 25px #0002;
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(16px);
 }
 
 .color-popover button {

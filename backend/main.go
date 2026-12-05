@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -24,15 +25,33 @@ import (
 )
 
 type Task struct {
-	ID          int64     `json:"id"`
-	UserID      int64     `json:"userId"`
-	CalendarID  int64     `json:"calendarId"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	StartAt     time.Time `json:"startAt"`
-	Done        bool      `json:"done"`
-	Color       string    `json:"color"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID                   int64     `json:"id"`
+	UserID               int64     `json:"userId"`
+	CalendarID           int64     `json:"calendarId"`
+	Title                string    `json:"title"`
+	Description          string    `json:"description"`
+	StartAt              time.Time `json:"startAt"`
+	Done                 bool      `json:"done"`
+	Color                string    `json:"color"`
+	Recurrence           string    `json:"recurrence"`
+	Subtasks             []Subtask `json:"subtasks"`
+	CompletedOccurrences []string  `json:"completedOccurrences"`
+	CreatedAt            time.Time `json:"createdAt"`
+}
+
+type Subtask struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Done  bool   `json:"done"`
+}
+
+func validRecurrence(value string) bool {
+	switch value {
+	case "never", "daily", "weekly", "weekdays", "monthly":
+		return true
+	default:
+		return false
+	}
 }
 
 type calendarPresence struct {
@@ -87,6 +106,35 @@ func main() {
 	)`)
 	if err != nil {
 		panic(err)
+	}
+	for _, column := range []struct{ name, declaration string }{
+		{"recurrence", "TEXT NOT NULL DEFAULT 'never'"},
+		{"subtasks", "TEXT NOT NULL DEFAULT '[]'"},
+		{"completed_occurrences", "TEXT NOT NULL DEFAULT '[]'"},
+	} {
+		rows, err := db.Query(`PRAGMA table_info(tasks)`)
+		if err != nil {
+			panic(err)
+		}
+		found := false
+		for rows.Next() {
+			var cid, notnull, pk int
+			var name, typ string
+			var def any
+			if err := rows.Scan(&cid, &name, &typ, &notnull, &def, &pk); err != nil {
+				rows.Close()
+				panic(err)
+			}
+			if name == column.name {
+				found = true
+			}
+		}
+		rows.Close()
+		if !found {
+			if _, err := db.Exec(`ALTER TABLE tasks ADD COLUMN ` + column.name + ` ` + column.declaration); err != nil {
+				panic(err)
+			}
+		}
 	}
 	columns, err := db.Query(`PRAGMA table_info(tasks)`)
 	if err != nil {
@@ -494,7 +542,7 @@ func main() {
 			c.JSON(403, gin.H{"error": "Нет доступа к этому календарю"})
 			return
 		}
-		rows, err := db.Query(`SELECT id,created_by,calendar_id,title,description,start_at,done,created_at,color FROM tasks WHERE calendar_id=? ORDER BY start_at`, calendarID)
+		rows, err := db.Query(`SELECT id,created_by,calendar_id,title,description,start_at,done,created_at,color,recurrence,subtasks,completed_occurrences FROM tasks WHERE calendar_id=? ORDER BY start_at`, calendarID)
 		if err != nil {
 			c.JSON(500, gin.H{"error": "Не удалось загрузить задачи"})
 			return
@@ -503,15 +551,23 @@ func main() {
 		tasks := []Task{}
 		for rows.Next() {
 			var t Task
-			var start, created string
+			var start, created, subtasksJSON, completedJSON string
 			var done int
-			if err := rows.Scan(&t.ID, &t.UserID, &t.CalendarID, &t.Title, &t.Description, &start, &done, &created, &t.Color); err != nil {
+			if err := rows.Scan(&t.ID, &t.UserID, &t.CalendarID, &t.Title, &t.Description, &start, &done, &created, &t.Color, &t.Recurrence, &subtasksJSON, &completedJSON); err != nil {
 				c.JSON(500, gin.H{"error": "Ошибка чтения задачи"})
 				return
 			}
 			t.StartAt, _ = time.Parse(time.RFC3339, start)
 			t.CreatedAt, _ = time.Parse(time.RFC3339, created)
 			t.Done = done == 1
+			_ = json.Unmarshal([]byte(subtasksJSON), &t.Subtasks)
+			_ = json.Unmarshal([]byte(completedJSON), &t.CompletedOccurrences)
+			if t.Subtasks == nil {
+				t.Subtasks = []Subtask{}
+			}
+			if t.CompletedOccurrences == nil {
+				t.CompletedOccurrences = []string{}
+			}
 			tasks = append(tasks, t)
 		}
 		c.JSON(200, tasks)
@@ -522,6 +578,9 @@ func main() {
 			Description string    `json:"description"`
 			StartAt     time.Time `json:"startAt"`
 			Color       string    `json:"color"`
+			Recurrence  string    `json:"recurrence"`
+			Subtasks    []Subtask `json:"subtasks"`
+			Done        bool      `json:"done"`
 		}
 		if err := c.ShouldBindJSON(&input); err != nil || input.Title == "" || input.StartAt.IsZero() {
 			c.JSON(400, gin.H{"error": "Укажите название и дату задачи"})
@@ -546,14 +605,25 @@ func main() {
 		if input.Color == "" {
 			input.Color = "#ffffff"
 		}
-		res, err := db.Exec(`INSERT INTO tasks(user_id,calendar_id,created_by,title,description,start_at,created_at,color) VALUES(?,?,?,?,?,?,?,?)`, userID, calendarID, userID, input.Title, input.Description, input.StartAt.Format(time.RFC3339), now.Format(time.RFC3339), input.Color)
+		if input.Recurrence == "" {
+			input.Recurrence = "never"
+		}
+		if !validRecurrence(input.Recurrence) {
+			c.JSON(400, gin.H{"error": "Некорректный повтор задачи"})
+			return
+		}
+		if input.Subtasks == nil {
+			input.Subtasks = []Subtask{}
+		}
+		subtasksJSON, _ := json.Marshal(input.Subtasks)
+		res, err := db.Exec(`INSERT INTO tasks(user_id,calendar_id,created_by,title,description,start_at,created_at,color,recurrence,subtasks,done) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, userID, calendarID, userID, input.Title, input.Description, input.StartAt.Format(time.RFC3339), now.Format(time.RFC3339), input.Color, input.Recurrence, string(subtasksJSON), input.Done)
 		if err != nil {
 			c.JSON(500, gin.H{"error": "Не удалось сохранить задачу"})
 			return
 		}
 		id, _ := res.LastInsertId()
 		taskEvents.publish(calendarID, calendarEvent{Name: "tasks", Data: gin.H{"calendarId": calendarID}})
-		c.JSON(201, Task{ID: id, UserID: userID, CalendarID: calendarID, Title: input.Title, Description: input.Description, StartAt: input.StartAt, CreatedAt: now, Color: input.Color})
+		c.JSON(201, Task{ID: id, UserID: userID, CalendarID: calendarID, Title: input.Title, Description: input.Description, StartAt: input.StartAt, CreatedAt: now, Color: input.Color, Recurrence: input.Recurrence, Subtasks: input.Subtasks, Done: input.Done, CompletedOccurrences: []string{}})
 	})
 	tasksAPI.PATCH("/:id", func(c *gin.Context) {
 		userID := c.GetInt64("userID")
@@ -573,20 +643,23 @@ func main() {
 		}
 		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 		var input struct {
-			Done        *bool      `json:"done"`
-			Title       *string    `json:"title"`
-			Description *string    `json:"description"`
-			StartAt     *time.Time `json:"startAt"`
-			Color       *string    `json:"color"`
+			Done           *bool      `json:"done"`
+			Title          *string    `json:"title"`
+			Description    *string    `json:"description"`
+			StartAt        *time.Time `json:"startAt"`
+			Color          *string    `json:"color"`
+			Recurrence     *string    `json:"recurrence"`
+			Subtasks       *[]Subtask `json:"subtasks"`
+			OccurrenceDate *string    `json:"occurrenceDate"`
 		}
-		if err != nil || c.ShouldBindJSON(&input) != nil || (input.Done == nil && input.Title == nil && input.Description == nil && input.StartAt == nil && input.Color == nil) {
+		if err != nil || c.ShouldBindJSON(&input) != nil || (input.Done == nil && input.Title == nil && input.Description == nil && input.StartAt == nil && input.Color == nil && input.Recurrence == nil && input.Subtasks == nil && input.OccurrenceDate == nil) {
 			c.JSON(400, gin.H{"error": "Некорректный запрос"})
 			return
 		}
 		var current Task
-		var start, created string
+		var start, created, subtasksJSON, completedJSON string
 		var done int
-		err = db.QueryRow(`SELECT id,created_by,calendar_id,title,description,start_at,done,created_at,color FROM tasks WHERE id=? AND calendar_id=?`, id, calendarID).Scan(&current.ID, &current.UserID, &current.CalendarID, &current.Title, &current.Description, &start, &done, &created, &current.Color)
+		err = db.QueryRow(`SELECT id,created_by,calendar_id,title,description,start_at,done,created_at,color,recurrence,subtasks,completed_occurrences FROM tasks WHERE id=? AND calendar_id=?`, id, calendarID).Scan(&current.ID, &current.UserID, &current.CalendarID, &current.Title, &current.Description, &start, &done, &created, &current.Color, &current.Recurrence, &subtasksJSON, &completedJSON)
 		if err == sql.ErrNoRows {
 			c.JSON(404, gin.H{"error": "Задача не найдена"})
 			return
@@ -597,6 +670,42 @@ func main() {
 		}
 		current.StartAt, _ = time.Parse(time.RFC3339, start)
 		current.Done = done == 1
+		_ = json.Unmarshal([]byte(subtasksJSON), &current.Subtasks)
+		_ = json.Unmarshal([]byte(completedJSON), &current.CompletedOccurrences)
+		if current.Subtasks == nil {
+			current.Subtasks = []Subtask{}
+		}
+		if current.CompletedOccurrences == nil {
+			current.CompletedOccurrences = []string{}
+		}
+		if input.OccurrenceDate != nil {
+			if input.Done == nil {
+				c.JSON(400, gin.H{"error": "Укажите состояние выполнения"})
+				return
+			}
+			updated := make([]string, 0, len(current.CompletedOccurrences)+1)
+			found := false
+			for _, date := range current.CompletedOccurrences {
+				if date == *input.OccurrenceDate {
+					found = true
+					if !*input.Done {
+						continue
+					}
+				}
+				updated = append(updated, date)
+			}
+			if *input.Done && !found {
+				updated = append(updated, *input.OccurrenceDate)
+			}
+			encoded, _ := json.Marshal(updated)
+			if _, err := db.Exec(`UPDATE tasks SET completed_occurrences=? WHERE id=? AND calendar_id=?`, string(encoded), id, calendarID); err != nil {
+				c.JSON(500, gin.H{"error": "Не удалось обновить задачу"})
+				return
+			}
+			taskEvents.publish(calendarID, calendarEvent{Name: "tasks", Data: gin.H{"calendarId": calendarID}})
+			c.Status(204)
+			return
+		}
 		if input.Done != nil {
 			current.Done = *input.Done
 		}
@@ -612,7 +721,21 @@ func main() {
 		if input.Color != nil {
 			current.Color = *input.Color
 		}
-		res, err := db.Exec(`UPDATE tasks SET title=?,description=?,start_at=?,done=?,color=? WHERE id=? AND calendar_id=?`, current.Title, current.Description, current.StartAt.Format(time.RFC3339), current.Done, current.Color, id, calendarID)
+		if input.Recurrence != nil {
+			if !validRecurrence(*input.Recurrence) {
+				c.JSON(400, gin.H{"error": "Некорректный повтор задачи"})
+				return
+			}
+			current.Recurrence = *input.Recurrence
+		}
+		if input.Subtasks != nil {
+			current.Subtasks = *input.Subtasks
+		}
+		subtasksBytes, _ := json.Marshal(current.Subtasks)
+		completedBytes, _ := json.Marshal(current.CompletedOccurrences)
+		subtasksJSON = string(subtasksBytes)
+		completedJSON = string(completedBytes)
+		res, err := db.Exec(`UPDATE tasks SET title=?,description=?,start_at=?,done=?,color=?,recurrence=?,subtasks=?,completed_occurrences=? WHERE id=? AND calendar_id=?`, current.Title, current.Description, current.StartAt.Format(time.RFC3339), current.Done, current.Color, current.Recurrence, string(subtasksJSON), string(completedJSON), id, calendarID)
 		if err != nil {
 			c.JSON(500, gin.H{"error": "Не удалось обновить задачу"})
 			return

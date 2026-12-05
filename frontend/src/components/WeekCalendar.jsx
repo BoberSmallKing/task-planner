@@ -40,14 +40,26 @@ export default function WeekCalendar({ days, tasks, sharedCheer, readOnly = fals
     <section className="week-grid" aria-label="Календарь на неделю">
     {days.map((day, dayIndex) => {
       const key = dateKey(day)
-      const dayTasks = tasks.filter(task => dateKey(new Date(task.startAt)) === key).sort((a, b) => new Date(a.startAt) - new Date(b.startAt))
+      const dayTasks = tasks.flatMap(task => {
+        const start = new Date(task.startAt)
+        const startKey = dateKey(start)
+        if (startKey === key) return [{ ...task, occurrenceDate: task.recurrence && task.recurrence !== 'never' ? key : undefined, done: task.recurrence && task.recurrence !== 'never' ? (task.completedOccurrences || []).includes(key) : task.done }]
+        if (!task.recurrence || task.recurrence === 'never' || key < startKey) return []
+        const daysApart = Math.floor((new Date(`${key}T12:00:00`) - new Date(`${startKey}T12:00:00`)) / 86400000)
+        const repeats = task.recurrence === 'daily'
+          || (task.recurrence === 'weekly' && daysApart % 7 === 0)
+          || (task.recurrence === 'weekdays' && new Date(`${key}T12:00:00`).getDay() >= 1 && new Date(`${key}T12:00:00`).getDay() <= 5)
+          || (task.recurrence === 'monthly' && new Date(`${key}T12:00:00`).getDate() === start.getDate())
+        if (!repeats) return []
+        return [{ ...task, occurrenceDate: key, done: (task.completedOccurrences || []).includes(key) }]
+      }).sort((a, b) => new Date(a.startAt) - new Date(b.startAt))
       return <section className={`day-column ${key === today ? 'is-today' : ''}`} key={key} onDragOver={event => !readOnly && event.preventDefault()} onDrop={event => { if (readOnly) return; event.preventDefault(); const id = Number(event.dataTransfer.getData('text/plain')); const task = tasks.find(item => item.id === id); if (task && dateKey(new Date(task.startAt)) !== key) onMove(task, key) }}>
         <h2 className="day-heading"><strong>{monthName.format(day)} {day.getDate()}</strong><span className={key === today ? 'today-label' : ''}>{key === today ? <>
           {encouragement && <span key={encouragement} className={`encouragement-bubble ${dayIndex >= 4 ? 'align-right' : ''}`} role="status">{encouragement}</span>}
           <button type="button" className="today-mascot-button" onClick={cheerUp} aria-label="Получить слова поддержки"><Mascot className="calendar-mascot" /></button>
         </> : dayName.format(day).replace('.', '')}</span></h2>
         <div className="day-lines">
-          {dayTasks.map(task => <article className={`task-row ${task.done ? 'is-done' : ''}`} style={{ '--task-color': task.color || '#fff' }} key={task.id} draggable={!readOnly} onDragStart={event => { if (readOnly) return; dropHandled.current = false; setDraggedTaskId(task.id); event.dataTransfer.setData('text/plain', String(task.id)); event.dataTransfer.effectAllowed = 'move' }} onDragEnd={event => {
+          {dayTasks.map(task => <article className={`task-row ${task.done ? 'is-done' : ''}`} style={{ '--task-color': task.color || '#fff' }} key={`${task.id}-${key}`} draggable={!readOnly} onDragStart={event => { if (readOnly) return; dropHandled.current = false; setDraggedTaskId(task.id); event.dataTransfer.setData('text/plain', String(task.id)); event.dataTransfer.effectAllowed = 'move' }} onDragEnd={event => {
             const outside = event.clientX <= 0 || event.clientY <= 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight
             if (outside && !dropHandled.current) onDeleteTask?.(task.id)
             dropHandled.current = false

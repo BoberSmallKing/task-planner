@@ -83,13 +83,14 @@ export default function App() {
 
   const changeWeek = step => { const d = new Date(anchor); d.setDate(d.getDate() + step * 7); setAnchor(d) }
   const saveTask = async form => {
-    const payload = { title: form.title.trim(), description: form.description.trim(), startAt: dateAtTime(form.date, form.time).toISOString(), color: form.color }
+    const seriesDate = editingTask?.occurrenceDate && form.date === editingTask.occurrenceDate ? dateKey(new Date(editingTask.startAt)) : form.date
+    const payload = { title: form.title.trim(), description: form.description.trim(), startAt: dateAtTime(seriesDate, form.time).toISOString(), color: form.color, recurrence: form.recurrence || 'never', subtasks: form.subtasks || [], done: Boolean(form.done) }
     if (editingTask) {
       await patchTask(editingTask.id, payload)
       setTasks(prev => prev.map(task => task.id === editingTask.id ? { ...task, ...payload } : task))
     } else {
       const task = await createTask(payload)
-      setTasks(prev => [...prev, { ...task, done: false }])
+      setTasks(prev => [...prev, { ...task, done: Boolean(form.done) }])
     }
     const date = new Date(`${form.date}T12:00:00`)
     setAnchor(startOfWeek(date)); setModal(false); setEditingTask(null); setError('')
@@ -98,11 +99,17 @@ export default function App() {
     await patchTask(task.id, payload)
     setTasks(prev => prev.map(item => item.id === task.id ? { ...item, ...payload, ...(payload.startAt ? { startAt: payload.startAt } : {}) } : item))
   }
+  const setTaskDone = async (task, done) => {
+    if (task.occurrenceDate && task.recurrence !== 'never') {
+      await patchTask(task.id, { done, occurrenceDate: task.occurrenceDate })
+      setTasks(prev => prev.map(t => t.id === task.id ? { ...t, completedOccurrences: done ? Array.from(new Set([...(t.completedOccurrences || []), task.occurrenceDate])) : (t.completedOccurrences || []).filter(date => date !== task.occurrenceDate) } : t))
+    } else {
+      await patchTask(task.id, { done })
+      setTasks(prev => prev.map(t => t.id === task.id ? { ...t, done } : t))
+    }
+  }
   const toggleTask = async task => {
-    try {
-      await patchTask(task.id, { done: !task.done })
-      setTasks(prev => prev.map(t => t.id === task.id ? { ...t, done: !t.done } : t))
-    } catch (e) { setError(e.message) }
+    try { await setTaskDone(task, !task.done) } catch (e) { setError(e.message) }
   }
   const deleteTask = async id => {
     await removeTask(id)
@@ -111,7 +118,22 @@ export default function App() {
   const moveTask = async (task, date) => {
     const old = new Date(task.startAt)
     const moved = dateAtTime(date, `${String(old.getHours()).padStart(2, '0')}:${String(old.getMinutes()).padStart(2, '0')}`)
-    try { await updateTask(task, { startAt: moved.toISOString() }) } catch (e) { setError(e.message) }
+    try { await updateTask(task, { startAt: moved.toISOString() }); setAnchor(startOfWeek(new Date(`${date}T12:00:00`))) } catch (e) { setError(e.message) }
+  }
+  const copyTask = async (task, date) => {
+    const old = new Date(task.startAt)
+    const payload = {
+      title: task.title,
+      description: task.description,
+      startAt: dateAtTime(date, `${String(old.getHours()).padStart(2, '0')}:${String(old.getMinutes()).padStart(2, '0')}`).toISOString(),
+      color: task.color || '#ffffff',
+      recurrence: task.recurrence || 'never',
+      subtasks: task.subtasks || [],
+      done: false,
+    }
+    const copy = await createTask(payload)
+    setTasks(prev => [...prev, { ...copy, done: false }])
+    setAnchor(startOfWeek(new Date(`${date}T12:00:00`)))
   }
   const startTask = () => {
     setError('')
@@ -131,7 +153,7 @@ export default function App() {
     <Header anchor={anchor} user={user} canCreate={!readOnly} onAdd={startTask} onUser={() => setAccountOpen(true)} onPrevious={() => changeWeek(-1)} onNext={() => changeWeek(1)} />
     {error && <p className="connection-error">{error}</p>}
     <WeekCalendar days={days} tasks={tasks} sharedCheer={sharedCheer} readOnly={readOnly} onToggle={toggleTask} onEdit={task => { setEditingTask(task); setModal(true) }} onMove={moveTask} onDeleteTask={id => deleteTask(id).catch(e => setError(e.message || 'Не удалось удалить задачу.'))} onCheer={phrase => publishPresence({ type: 'cheer', phrase })} />
-    {modal && <TaskModal task={editingTask} initialDate={dateKey(today >= anchor && today <= days[6] ? today : anchor)} onClose={() => { setModal(false); setEditingTask(null) }} onDelete={async id => { await deleteTask(id); setModal(false); setEditingTask(null) }} onSave={saveTask} />}
+    {modal && <TaskModal task={editingTask} initialDate={dateKey(today >= anchor && today <= days[6] ? today : anchor)} onClose={() => { setModal(false); setEditingTask(null) }} onDelete={async id => { await deleteTask(id); setModal(false); setEditingTask(null) }} onMove={moveTask} onCopy={copyTask} onSave={saveTask} onSetTaskDone={setTaskDone} />}
     {accountOpen && <AccountModal user={user} calendars={calendars} activeCalendarId={activeCalendarId} onCalendarChange={chooseCalendar} onInvitationAccepted={onInvitationAccepted} onSearch={openSearch} onClose={() => setAccountOpen(false)} onAuthenticated={session => { saveSession(session); setActiveCalendarId(session.user.id); setActiveCalendarIdState(String(session.user.id)); setUser(session.user); setAccountOpen(false); setError('') }} onLogout={logout} />}
     {searchOpen && <SearchModal tasks={tasks} onClose={() => setSearchOpen(false)} onSelect={editSearchResult} />}
   </main>
